@@ -120,13 +120,118 @@ def checkCollision(vesselA, vesselB):
     return (mindist < DISTANCE_THRESHOLD) # collision detected
 
 def processSingleThreaded(aisData: pd.DataFrame) -> pd.DataFrame:
-    raise NotImplementedError # TODO: Student task 1.1
+    # Student task 1.1
+    # sorting reports chronologically for early termination
+    data = aisData.sort_values(["DateTime", "MMSI"]).to_dict("records")
+    collisions = []
+    #latitude threshold to avoid missing collisions
+    latThreshold = DISTANCE_THRESHOLD / 100000
+    # precomputing the time and latitude bounds for each report
+    for vessel in data:
+        vessel["endTime"] = (
+            vessel["DateTime"] + vessel["LookaheadTime"]
+        )
+
+        position = np.array([
+            vessel["Longitude"], vessel["Latitude"]
+        ])
+
+        velocity = ktsToMps(vessel["SOG"])
+
+        nextPosition = getFuturePosition(
+            position, vessel["Heading"], velocity
+        )
+
+        latChange = nextPosition[1] - position[1]
+        seconds = vessel["LookaheadTime"].total_seconds()
+
+        futureLat = position[1] + latChange * seconds
+
+        vessel["minLat"] = min(position[1], futureLat)
+        vessel["maxLat"] = max(position[1], futureLat)
+    # compare each pair only once
+    for i, vesselA in enumerate(data):
+        for j in range(i + 1, len(data)):
+            vesselB = data[j]
+            #reports that come later cannot overlap with the current time interval
+            if vesselB["DateTime"] > vesselA["endTime"]:
+                break
+            #skipping identical vessels and stationary pairs
+            if vesselA["MMSI"] == vesselB["MMSI"]:
+                continue
+            if vesselA["SOG"] == 0 and vesselB["SOG"] == 0:
+                continue
+            # skip ships that are too far apart in latitude
+            if (vesselA["maxLat"] + latThreshold < vesselB["minLat"]
+                or vesselB["maxLat"] + latThreshold < vesselA["minLat"]):
+                continue
+            if checkCollision(vesselA, vesselB):
+                a, b = vesselA, vesselB
+
+                # keep vessel pairs in the same MMSI order
+                if a["MMSI"] > b["MMSI"]:
+                    a, b = b, a
+
+                collisions.append((
+                    a["MMSI"], a["DateTime"],
+                    b["MMSI"], b["DateTime"]
+                ))
+
+    return pd.DataFrame(
+        collisions,
+        columns=["A.MMSI", "A.DateTime", "B.MMSI", "B.DateTime"]
+    )
 
 def partitionData(data: pd.DataFrame, numPartitions: int | None) -> list[pd.DataFrame]:
-    raise NotImplementedError # TODO: Student task 1.2
+    # Student task 1.2
+    if numPartitions is None:
+        # use two partitions based on our benchmark results
+        numPartitions = min(2, mp.cpu_count())
+    if numPartitions <= 0:
+        raise ValueError("numPartitions must be positive")
+    if data.empty:
+        return []
+
+    data = data.sort_values(["DateTime", "MMSI"]).reset_index(drop=True)
+
+    numPartitions = min(numPartitions, len(data))
+    # balance the number of reports across partitions
+    boundaries = np.linspace(
+        0, len(data), numPartitions + 1, dtype=int
+    )
+
+    partitions = []
+
+    for i in range(numPartitions):
+        start = boundaries[i]
+        end = boundaries[i + 1]
+        # extend partitions to avoid missing collisions at boundaries
+        endTime = data.iloc[end - 1]["DateTime"] + LOOKAHEAD_TIME
+        # include reports exactly at the end of the lookahead period
+        overlapEnd = data["DateTime"].searchsorted(
+            endTime, side="right"
+        )
+        partition = data.iloc[start:overlapEnd].copy()
+        partitions.append(partition)
+
+    return partitions
 
 def processMultiThreaded(partitions: list[pd.DataFrame]):
-    raise NotImplementedError # TODO: Student task 1.3
+    # Student task 1.3
+    # process partitions in parallel using the single-threaded function
+    from multiprocessing.pool import ThreadPool
+    if not partitions:
+        return pd.DataFrame(
+            columns=["A.MMSI", "A.DateTime", "B.MMSI", "B.DateTime"]
+        )
+    numWorkers = min(len(partitions), mp.cpu_count())
+    with ThreadPool(processes=numWorkers) as pool:
+        results = pool.map(processSingleThreaded, partitions)
+    # merge results and remove duplicates caused by overlapping partitions
+    collisions = pd.concat(results, ignore_index=True)
+    collisions = collisions.drop_duplicates().reset_index(drop=True)
+
+    return collisions
 
 def main():
     data = getData()
