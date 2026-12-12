@@ -24,3 +24,7 @@ derby.log
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated results
+*.pkl
+benchmark.py

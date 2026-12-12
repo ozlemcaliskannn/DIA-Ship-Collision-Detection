@@ -178,7 +178,7 @@ def processSingleThreaded(aisData: pd.DataFrame) -> pd.DataFrame:
 def partitionData(data: pd.DataFrame, numPartitions: int | None) -> list[pd.DataFrame]:
     # TODO: Student task 1.2
     if numPartitions is None:
-        numPartitions = mp.cpu_count()
+        numPartitions = min(2, mp.cpu_count())
     if numPartitions <= 0:
         raise ValueError("numPartitions must be positive")
     if data.empty:
@@ -207,7 +207,19 @@ def partitionData(data: pd.DataFrame, numPartitions: int | None) -> list[pd.Data
     return partitions
 
 def processMultiThreaded(partitions: list[pd.DataFrame]):
-    raise NotImplementedError # TODO: Student task 1.3
+    # TODO: Student task 1.3
+    from multiprocessing.pool import ThreadPool
+    if not partitions:
+        return pd.DataFrame(
+            columns=["A.MMSI", "A.DateTime", "B.MMSI", "B.DateTime"]
+        )
+    numWorkers = min(len(partitions), mp.cpu_count())
+    with ThreadPool(processes=numWorkers) as pool:
+        results = pool.map(processSingleThreaded, partitions)
+    collisions = pd.concat(results, ignore_index=True)
+    collisions = collisions.drop_duplicates().reset_index(drop=True)
+
+    return collisions
 
 def main():
     data = getData()
