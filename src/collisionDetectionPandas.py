@@ -120,7 +120,35 @@ def checkCollision(vesselA, vesselB):
     return (mindist < DISTANCE_THRESHOLD) # collision detected
 
 def processSingleThreaded(aisData: pd.DataFrame) -> pd.DataFrame:
-    raise NotImplementedError # TODO: Student task 1.1
+    # TODO: Student task 1.1
+    data = aisData.sort_values(["DateTime", "MMSI"]).to_dict("records")
+    collisions = []
+
+    for i, vesselA in enumerate(data):
+        endTime = vesselA["DateTime"] + vesselA["LookaheadTime"]
+
+        for j in range(i + 1, len(data)):
+            vesselB = data[j]
+            if vesselB["DateTime"] > endTime:
+                break
+            if vesselA["MMSI"] == vesselB["MMSI"]:
+                continue
+            if vesselA["SOG"] == 0 and vesselB["SOG"] == 0:
+                continue
+            if checkCollision(vesselA, vesselB):
+                a, b = vesselA, vesselB
+                if a["MMSI"] > b["MMSI"]:
+                    a, b = b, a
+
+                collisions.append((
+                    a["MMSI"], a["DateTime"],
+                    b["MMSI"], b["DateTime"]
+                ))
+
+    return pd.DataFrame(
+        collisions,
+        columns=["A.MMSI", "A.DateTime", "B.MMSI", "B.DateTime"]
+    )
 
 def partitionData(data: pd.DataFrame, numPartitions: int | None) -> list[pd.DataFrame]:
     raise NotImplementedError # TODO: Student task 1.2
