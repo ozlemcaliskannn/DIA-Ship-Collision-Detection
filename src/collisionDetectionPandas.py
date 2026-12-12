@@ -176,7 +176,35 @@ def processSingleThreaded(aisData: pd.DataFrame) -> pd.DataFrame:
     )
 
 def partitionData(data: pd.DataFrame, numPartitions: int | None) -> list[pd.DataFrame]:
-    raise NotImplementedError # TODO: Student task 1.2
+    # TODO: Student task 1.2
+    if numPartitions is None:
+        numPartitions = mp.cpu_count()
+    if numPartitions <= 0:
+        raise ValueError("numPartitions must be positive")
+    if data.empty:
+        return []
+
+    data = data.sort_values(["DateTime", "MMSI"]).reset_index(drop=True)
+
+    numPartitions = min(numPartitions, len(data))
+
+    boundaries = np.linspace(
+        0, len(data), numPartitions + 1, dtype=int
+    )
+
+    partitions = []
+
+    for i in range(numPartitions):
+        start = boundaries[i]
+        end = boundaries[i + 1]
+        endTime = data.iloc[end - 1]["DateTime"] + LOOKAHEAD_TIME
+        overlapEnd = data["DateTime"].searchsorted(
+            endTime, side="right"
+        )
+        partition = data.iloc[start:overlapEnd].copy()
+        partitions.append(partition)
+
+    return partitions
 
 def processMultiThreaded(partitions: list[pd.DataFrame]):
     raise NotImplementedError # TODO: Student task 1.3
