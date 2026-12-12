@@ -123,17 +123,42 @@ def processSingleThreaded(aisData: pd.DataFrame) -> pd.DataFrame:
     # TODO: Student task 1.1
     data = aisData.sort_values(["DateTime", "MMSI"]).to_dict("records")
     collisions = []
+    latThreshold = DISTANCE_THRESHOLD / 100000
+    for vessel in data:
+        vessel["endTime"] = (
+            vessel["DateTime"] + vessel["LookaheadTime"]
+        )
+
+        position = np.array([
+            vessel["Longitude"], vessel["Latitude"]
+        ])
+
+        velocity = ktsToMps(vessel["SOG"])
+
+        nextPosition = getFuturePosition(
+            position, vessel["Heading"], velocity
+        )
+
+        latChange = nextPosition[1] - position[1]
+        seconds = vessel["LookaheadTime"].total_seconds()
+
+        futureLat = position[1] + latChange * seconds
+
+        vessel["minLat"] = min(position[1], futureLat)
+        vessel["maxLat"] = max(position[1], futureLat)
 
     for i, vesselA in enumerate(data):
-        endTime = vesselA["DateTime"] + vesselA["LookaheadTime"]
-
         for j in range(i + 1, len(data)):
             vesselB = data[j]
-            if vesselB["DateTime"] > endTime:
+
+            if vesselB["DateTime"] > vesselA["endTime"]:
                 break
             if vesselA["MMSI"] == vesselB["MMSI"]:
                 continue
             if vesselA["SOG"] == 0 and vesselB["SOG"] == 0:
+                continue
+            if (vesselA["maxLat"] + latThreshold < vesselB["minLat"]
+                or vesselB["maxLat"] + latThreshold < vesselA["minLat"]):
                 continue
             if checkCollision(vesselA, vesselB):
                 a, b = vesselA, vesselB
